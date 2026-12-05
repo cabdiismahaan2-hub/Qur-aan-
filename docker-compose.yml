@@ -1,0 +1,35 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: quran_user
+      POSTGRES_PASSWORD: change_me_in_production
+      POSTGRES_DB: albayan_quran
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U quran_user -d albayan_quran"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgresql://quran_user:change_me_in_production@postgres:5432/albayan_quran?schema=public
+      SESSION_SECRET: replace_with_64_char_random_hex
+      CORS_ORIGIN: http://localhost:3000
+
+volumes:
+  postgres_data:

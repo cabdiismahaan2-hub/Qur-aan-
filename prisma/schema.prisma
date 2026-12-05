@@ -1,0 +1,308 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum RevelationType {
+  Meccan
+  Medinan
+}
+
+enum ThemeMode {
+  light
+  dark
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         UserRole @default(USER)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  bookmarks         Bookmark[]
+  readingHistories  ReadingHistory[]
+  readingGoal       ReadingGoal?
+  preferences       UserPreference?
+  prayerTimeSetting PrayerTimeSetting?
+  recentAudioPlays  RecentAudioPlay[]
+  favoriteReciters  FavoriteReciter[]
+  passwordResets    PasswordResetToken[]
+
+  @@index([email])
+  @@index([role])
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Surah {
+  id             Int            @id
+  number         Int            @unique
+  name           String
+  englishName    String
+  englishMeaning String
+  revelationType RevelationType
+  ayahCount      Int
+  startPage      Int
+  startJuz       Int
+
+  ayahs            Ayah[]
+  audioTracks      AudioTrack[]
+  bookmarks        Bookmark[]
+  readingHistories ReadingHistory[]
+
+  @@index([number])
+}
+
+model Ayah {
+  id            Int     @id // Global ayah number 1..6236
+  surahNumber   Int
+  numberInSurah Int
+  textUthmani   String
+  juz           Int
+  manzil        Int
+  page          Int
+  ruku          Int
+  hizbQuarter   Int
+  sajda         Boolean @default(false)
+
+  surah        Surah             @relation(fields: [surahNumber], references: [number], onDelete: Cascade)
+  translations TranslationText[]
+  tafsirs      TafsirText[]
+  audioTracks  AudioTrack[]
+  bookmarks    Bookmark[]
+
+  @@unique([surahNumber, numberInSurah])
+  @@index([juz])
+  @@index([page])
+  @@index([hizbQuarter])
+}
+
+model TranslationEdition {
+  id           String  @id // e.g. "so.abduh", "en.sahih", "en.itani"
+  language     String
+  languageName String
+  name         String
+  author       String
+  source       String
+  isActive     Boolean @default(true)
+
+  texts TranslationText[]
+
+  @@index([language])
+}
+
+model TranslationText {
+  id        Int    @id @default(autoincrement())
+  editionId String
+  ayahId    Int
+  text      String
+
+  edition TranslationEdition @relation(fields: [editionId], references: [id], onDelete: Cascade)
+  ayah    Ayah               @relation(fields: [ayahId], references: [id], onDelete: Cascade)
+
+  @@unique([editionId, ayahId])
+  @@index([ayahId])
+}
+
+model TafsirEdition {
+  id           String  @id // e.g. "ar.muyassar", "ar.jalalayn"
+  language     String
+  languageName String
+  name         String
+  author       String
+  source       String
+  isActive     Boolean @default(true)
+
+  texts TafsirText[]
+
+  @@index([language])
+}
+
+model TafsirText {
+  id        Int    @id @default(autoincrement())
+  editionId String
+  ayahId    Int
+  text      String
+
+  edition TafsirEdition @relation(fields: [editionId], references: [id], onDelete: Cascade)
+  ayah    Ayah          @relation(fields: [ayahId], references: [id], onDelete: Cascade)
+
+  @@unique([editionId, ayahId])
+  @@index([ayahId])
+}
+
+model Reciter {
+  id                  String  @id // e.g. "ar.alafasy"
+  name                String
+  arabicName          String
+  style               String  // Murattal, Mujawwad
+  bitrate             Int     @default(128)
+  audioBaseUrl        String
+  surahAudioBaseUrl   String?
+  surahAudioSupported Boolean @default(false)
+  sourceAttribution   String
+  isActive            Boolean @default(true)
+
+  audioTracks      AudioTrack[]
+  recentPlays      RecentAudioPlay[]
+  favoriteReciters FavoriteReciter[]
+}
+
+model AudioTrack {
+  id          Int     @id @default(autoincrement())
+  reciterId   String
+  surahNumber Int
+  ayahId      Int?
+  audioUrl    String
+  format      String  @default("mp3")
+  durationSec Int?
+
+  reciter Reciter @relation(fields: [reciterId], references: [id], onDelete: Cascade)
+  surah   Surah   @relation(fields: [surahNumber], references: [number], onDelete: Cascade)
+  ayah    Ayah?   @relation(fields: [ayahId], references: [id], onDelete: Cascade)
+
+  @@index([reciterId, surahNumber])
+  @@index([reciterId, ayahId])
+}
+
+model Bookmark {
+  id          String   @id @default(cuid())
+  userId      String
+  surahNumber Int
+  ayahId      Int
+  note        String?
+  colorTag    String   @default("emerald")
+  createdAt   DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  surah Surah @relation(fields: [surahNumber], references: [number], onDelete: Cascade)
+  ayah  Ayah  @relation(fields: [ayahId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, ayahId])
+  @@index([userId, createdAt])
+}
+
+model ReadingHistory {
+  id            String   @id @default(cuid())
+  userId        String
+  surahNumber   Int
+  ayahNumber    Int
+  globalAyahId  Int
+  page          Int
+  juz           Int
+  readAt        DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  surah Surah @relation(fields: [surahNumber], references: [number], onDelete: Cascade)
+
+  @@index([userId, readAt])
+}
+
+model ReadingGoal {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  dailyAyahTarget Int      @default(20)
+  ayahsReadToday  Int      @default(0)
+  streakDays      Int      @default(0)
+  totalAyahsRead  Int      @default(0)
+  lastReadDate    String?  // YYYY-MM-DD
+  updatedAt       DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UserPreference {
+  id                   String    @id @default(cuid())
+  userId               String    @unique
+  theme                ThemeMode @default(light)
+  arabicFontSize       Int       @default(30)
+  translationFontSize  Int       @default(16)
+  selectedTranslations String[]  @default(["en.sahih", "so.abduh"])
+  selectedTafsir       String    @default("ar.muyassar")
+  selectedReciter      String    @default("ar.alafasy")
+  showTranslation      Boolean   @default(true)
+  showTransliteration  Boolean   @default(false)
+  ramadanMode          Boolean   @default(false)
+  dailyReminderEnabled Boolean   @default(true)
+  dailyReminderTime    String    @default("06:00")
+  updatedAt            DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model PrayerTimeSetting {
+  id                String   @id @default(cuid())
+  userId            String   @unique
+  city              String   @default("Mecca")
+  country           String   @default("Saudi Arabia")
+  latitude          Float    @default(21.4225)
+  longitude         Float    @default(39.8262)
+  calculationMethod String   @default("UmmAlQura")
+  madhab            String   @default("Shafi")
+  hijriAdjustment   Int      @default(0)
+  updatedAt         DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model RecentAudioPlay {
+  id          String   @id @default(cuid())
+  userId      String
+  reciterId   String
+  surahNumber Int
+  ayahNumber  Int
+  playedAt    DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reciter Reciter @relation(fields: [reciterId], references: [id], onDelete: Cascade)
+
+  @@index([userId, playedAt])
+}
+
+model FavoriteReciter {
+  id        String   @id @default(cuid())
+  userId    String
+  reciterId String
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reciter Reciter @relation(fields: [reciterId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, reciterId])
+}
+
+model ErrorLog {
+  id        String   @id @default(cuid())
+  method    String
+  path      String
+  status    Int
+  message   String
+  userId    String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}

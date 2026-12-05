@@ -1,0 +1,6 @@
+{
+  "name": "Al-Bayan Holy Quran",
+  "description": "A production-oriented Holy Quran reader, verified audio recitation player, multilingual translation & tafsir study platform, prayer times & Qibla compass, and reading progress companion.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
