@@ -98,7 +98,7 @@ export const adminClaimSchema = z.object({
   email: z.string().trim().email().max(160).toLowerCase(),
   name: z.string().trim().min(2).max(80),
   password: z.string().min(8).max(128),
-  passcode: z.string().max(128).optional(),
+  passcode: z.string().min(1).max(128),
 });
 
 export const adminUpdateUserSchema = z.object({
@@ -116,6 +116,15 @@ export const adminEditionSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
+export const adminPatchEditionSchema = z
+  .object({
+    isActive: z.boolean().optional(),
+    name: z.string().trim().min(2).max(120).optional(),
+  })
+  .refine((v) => v.isActive !== undefined || v.name !== undefined, {
+    message: 'At least one field (isActive or name) must be provided.',
+  });
+
 export const adminReciterSchema = z.object({
   id: z.string().trim().min(2).max(50),
   name: z.string().trim().min(2).max(120),
@@ -128,3 +137,12 @@ export const adminReciterSchema = z.object({
   sourceAttribution: z.string().trim().min(2).max(200),
   isActive: z.boolean().optional(),
 });
+
+export const adminPatchReciterSchema = z
+  .object({
+    isActive: z.boolean().optional(),
+    bitrate: z.number().int().min(32).max(320).optional(),
+  })
+  .refine((v) => v.isActive !== undefined || v.bitrate !== undefined, {
+    message: 'At least one field (isActive or bitrate) must be provided.',
+  });

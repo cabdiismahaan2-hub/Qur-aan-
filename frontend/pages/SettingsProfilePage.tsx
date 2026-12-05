@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { LogOut } from 'lucide-react';
 import { useApp } from '../context/AppContext.tsx';
-import { api } from '../services/apiClient.ts';
+import { api, setAuthToken } from '../services/apiClient.ts';
 
 export const SettingsProfilePage: React.FC = () => {
   const {
@@ -41,6 +41,9 @@ export const SettingsProfilePage: React.FC = () => {
     setError(null);
     try {
       const res = await api.changePassword(currentPassword, newPassword);
+      if (res.token) {
+        setAuthToken(res.token);
+      }
       setStatus(res.message);
       setCurrentPassword('');
       setNewPassword('');

@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { Pool } from 'pg';
+import { PrismaClient } from '@prisma/client';
 import 'dotenv/config';
 
 interface RawQuranFile {
@@ -29,16 +29,21 @@ function readSeedJson(filename: string): RawQuranFile {
   return JSON.parse(fs.readFileSync(filePath, 'utf8')) as RawQuranFile;
 }
 
+async function batchInsert<T>(items: T[], chunkSize: number, fn: (chunk: T[]) => Promise<void>) {
+  for (let i = 0; i < items.length; i += chunkSize) {
+    await fn(items.slice(i, i + chunkSize));
+  }
+}
+
 async function main() {
-  if (!process.env.DATABASE_URL) {
+  if (!process.env.DATABASE_URL?.trim()) {
     throw new Error('DATABASE_URL environment variable is required to seed PostgreSQL.');
   }
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-  const client = await pool.connect();
+
+  const prisma = new PrismaClient();
 
   try {
-    console.log('Seeding PostgreSQL with verified Holy Quran text, translations, tafsir, and reciters...');
-    await client.query('BEGIN');
+    console.log('Seeding PostgreSQL via Prisma with verified Holy Quran text, translations, tafsir, and reciters...');
 
     const uthmani = readSeedJson('quran-uthmani.json');
     const enSahih = readSeedJson('en-sahih.json');
@@ -47,124 +52,219 @@ async function main() {
     const arMuyassar = readSeedJson('ar-muyassar.json');
     const arJalalayn = readSeedJson('ar-jalalayn.json');
 
-    for (const s of uthmani.surahs) {
-      const first = s.ayahs[0];
-      await client.query(
-        `INSERT INTO "Surah" ("id", "number", "name", "englishName", "englishMeaning", "revelationType", "ayahCount", "startPage", "startJuz")
-         VALUES ($1, $2, $3, $4, $5, $6::"RevelationType", $7, $8, $9)
-         ON CONFLICT ("number") DO UPDATE SET
-           "name" = EXCLUDED."name",
-           "englishName" = EXCLUDED."englishName",
-           "englishMeaning" = EXCLUDED."englishMeaning",
-           "ayahCount" = EXCLUDED."ayahCount"`,
-        [
-          s.number,
-          s.number,
-          s.name,
-          s.englishName,
-          s.englishNameTranslation,
-          s.revelationType,
-          s.ayahs.length,
-          first?.page ?? 1,
-          first?.juz ?? 1,
-        ],
-      );
+    await prisma.surah.createMany({
+      data: uthmani.surahs.map((s) => ({
+        id: s.number,
+        number: s.number,
+        name: s.name,
+        englishName: s.englishName,
+        englishMeaning: s.englishNameTranslation,
+        revelationType: s.revelationType,
+        ayahCount: s.ayahs.length,
+        startPage: s.ayahs[0]?.page ?? 1,
+        startJuz: s.ayahs[0]?.juz ?? 1,
+      })),
+      skipDuplicates: true,
+    });
 
-      for (const a of s.ayahs) {
-        await client.query(
-          `INSERT INTO "Ayah" ("id", "surahNumber", "numberInSurah", "textUthmani", "juz", "manzil", "page", "ruku", "hizbQuarter", "sajda")
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-           ON CONFLICT ("id") DO NOTHING`,
-          [
-            a.number,
-            s.number,
-            a.numberInSurah,
-            a.text.replace(/^\uFEFF/, ''),
-            a.juz,
-            a.manzil,
-            a.page,
-            a.ruku,
-            a.hizbQuarter,
-            Boolean(a.sajda),
-          ],
-        );
-      }
-    }
+    const allAyahs = uthmani.surahs.flatMap((s) =>
+      s.ayahs.map((a) => ({
+        id: a.number,
+        surahNumber: s.number,
+        numberInSurah: a.numberInSurah,
+        textUthmani: a.text.replace(/^\uFEFF/, ''),
+        juz: a.juz,
+        manzil: a.manzil,
+        page: a.page,
+        ruku: a.ruku,
+        hizbQuarter: a.hizbQuarter,
+        sajda: Boolean(a.sajda),
+      })),
+    );
+
+    await batchInsert(allAyahs, 1000, async (chunk) => {
+      await prisma.ayah.createMany({ data: chunk, skipDuplicates: true });
+    });
 
     const translationEditions = [
-      ['en.sahih', 'en', 'English', 'Saheeh International', 'Saheeh International', 'AlQuran Cloud Verified Edition (en.sahih)', enSahih],
-      ['en.itani', 'en', 'English', 'The Clear Quran', 'Talal Itani', 'AlQuran Cloud Verified Edition (en.itani)', enItani],
-      ['so.abduh', 'so', 'Somali', 'Tarjumada Soomaaliga', 'Mahmud Muhammad Abduh', 'AlQuran Cloud Verified Edition (so.abduh)', soAbduh],
-    ] as const;
+      {
+        id: 'en.sahih',
+        language: 'en',
+        languageName: 'English',
+        name: 'Saheeh International',
+        author: 'Saheeh International',
+        source: 'AlQuran Cloud Verified Edition (en.sahih)',
+        dataset: enSahih,
+      },
+      {
+        id: 'en.itani',
+        language: 'en',
+        languageName: 'English',
+        name: 'The Clear Quran',
+        author: 'Talal Itani',
+        source: 'AlQuran Cloud Verified Edition (en.itani)',
+        dataset: enItani,
+      },
+      {
+        id: 'so.abduh',
+        language: 'so',
+        languageName: 'Somali',
+        name: 'Tarjumada Soomaaliga',
+        author: 'Mahmud Muhammad Abduh',
+        source: 'AlQuran Cloud Verified Edition (so.abduh)',
+        dataset: soAbduh,
+      },
+    ];
 
-    for (const [id, language, languageName, name, author, source, dataset] of translationEditions) {
-      await client.query(
-        `INSERT INTO "TranslationEdition" ("id", "language", "languageName", "name", "author", "source", "isActive")
-         VALUES ($1, $2, $3, $4, $5, $6, TRUE)
-         ON CONFLICT ("id") DO UPDATE SET "name" = EXCLUDED."name", "author" = EXCLUDED."author"`,
-        [id, language, languageName, name, author, source],
+    for (const ed of translationEditions) {
+      await prisma.translationEdition.upsert({
+        where: { id: ed.id },
+        update: { name: ed.name, author: ed.author, source: ed.source },
+        create: {
+          id: ed.id,
+          language: ed.language,
+          languageName: ed.languageName,
+          name: ed.name,
+          author: ed.author,
+          source: ed.source,
+          isActive: true,
+        },
+      });
+
+      const texts = ed.dataset.surahs.flatMap((s) =>
+        s.ayahs.map((a) => ({
+          editionId: ed.id,
+          ayahId: a.number,
+          text: a.text,
+        })),
       );
-      for (const s of dataset.surahs) {
-        for (const a of s.ayahs) {
-          await client.query(
-            `INSERT INTO "TranslationText" ("editionId", "ayahId", "text")
-             VALUES ($1, $2, $3)
-             ON CONFLICT ("editionId", "ayahId") DO NOTHING`,
-            [id, a.number, a.text],
-          );
-        }
-      }
+      await batchInsert(texts, 1000, async (chunk) => {
+        await prisma.translationText.createMany({ data: chunk, skipDuplicates: true });
+      });
     }
 
     const tafsirEditions = [
-      ['ar.muyassar', 'ar', 'العربية', 'التفسير الميسر', 'مجمع الملك فهد لطباعة المصحف الشريف', 'King Fahad Complex via AlQuran Cloud (ar.muyassar)', arMuyassar],
-      ['ar.jalalayn', 'ar', 'العربية', 'تفسير الجلالين', 'جلال الدين المحلي وجلال الدين السيوطي', 'AlQuran Cloud Verified Edition (ar.jalalayn)', arJalalayn],
-    ] as const;
+      {
+        id: 'ar.muyassar',
+        language: 'ar',
+        languageName: 'العربية',
+        name: 'التفسير الميسر',
+        author: 'مجمع الملك فهد لطباعة المصحف الشريف',
+        source: 'King Fahad Complex via AlQuran Cloud (ar.muyassar)',
+        dataset: arMuyassar,
+      },
+      {
+        id: 'ar.jalalayn',
+        language: 'ar',
+        languageName: 'العربية',
+        name: 'تفسير الجلالين',
+        author: 'جلال الدين المحلي وجلال الدين السيوطي',
+        source: 'AlQuran Cloud Verified Edition (ar.jalalayn)',
+        dataset: arJalalayn,
+      },
+    ];
 
-    for (const [id, language, languageName, name, author, source, dataset] of tafsirEditions) {
-      await client.query(
-        `INSERT INTO "TafsirEdition" ("id", "language", "languageName", "name", "author", "source", "isActive")
-         VALUES ($1, $2, $3, $4, $5, $6, TRUE)
-         ON CONFLICT ("id") DO UPDATE SET "name" = EXCLUDED."name", "author" = EXCLUDED."author"`,
-        [id, language, languageName, name, author, source],
+    for (const ed of tafsirEditions) {
+      await prisma.tafsirEdition.upsert({
+        where: { id: ed.id },
+        update: { name: ed.name, author: ed.author, source: ed.source },
+        create: {
+          id: ed.id,
+          language: ed.language,
+          languageName: ed.languageName,
+          name: ed.name,
+          author: ed.author,
+          source: ed.source,
+          isActive: true,
+        },
+      });
+
+      const texts = ed.dataset.surahs.flatMap((s) =>
+        s.ayahs.map((a) => ({
+          editionId: ed.id,
+          ayahId: a.number,
+          text: a.text,
+        })),
       );
-      for (const s of dataset.surahs) {
-        for (const a of s.ayahs) {
-          await client.query(
-            `INSERT INTO "TafsirText" ("editionId", "ayahId", "text")
-             VALUES ($1, $2, $3)
-             ON CONFLICT ("editionId", "ayahId") DO NOTHING`,
-            [id, a.number, a.text],
-          );
-        }
-      }
+      await batchInsert(texts, 1000, async (chunk) => {
+        await prisma.tafsirText.createMany({ data: chunk, skipDuplicates: true });
+      });
     }
 
     const reciters = [
-      ['ar.alafasy', 'Mishary Rashid Alafasy', 'مشاري راشد العفاسي', 'Murattal', 128, 'https://cdn.islamic.network/quran/audio/128/ar.alafasy', 'https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy', true, 'Islamic Network CDN (cdn.islamic.network)'],
-      ['ar.abdulbasitmurattal', 'Abdul Basit Abdul Samad', 'عبد الباسط عبد الصمد', 'Murattal', 64, 'https://cdn.islamic.network/quran/audio/64/ar.abdulbasitmurattal', 'https://cdn.islamic.network/quran/audio-surah/128/ar.abdulbasitmurattal', true, 'Islamic Network CDN (cdn.islamic.network)'],
-      ['ar.husary', 'Mahmoud Khalil Al-Husary', 'محمود خليل الحصري', 'Murattal', 128, 'https://cdn.islamic.network/quran/audio/128/ar.husary', null, false, 'Islamic Network CDN (cdn.islamic.network)'],
-      ['ar.minshawi', 'Mohamed Siddiq El-Minshawi', 'محمد صديق المنشاوي', 'Murattal', 128, 'https://cdn.islamic.network/quran/audio/128/ar.minshawi', null, false, 'Islamic Network CDN (cdn.islamic.network)'],
-      ['ar.mahermuaiqly', 'Maher Al Muaiqly', 'ماهر المعيقلي', 'Murattal', 128, 'https://cdn.islamic.network/quran/audio/128/ar.mahermuaiqly', null, false, 'Islamic Network CDN (cdn.islamic.network)'],
-    ] as const;
+      {
+        id: 'ar.alafasy',
+        name: 'Mishary Rashid Alafasy',
+        arabicName: 'مشاري راشد العفاسي',
+        style: 'Murattal',
+        bitrate: 128,
+        audioBaseUrl: 'https://cdn.islamic.network/quran/audio/128/ar.alafasy',
+        surahAudioBaseUrl: 'https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy',
+        surahAudioSupported: true,
+        sourceAttribution: 'Islamic Network CDN (cdn.islamic.network)',
+        isActive: true,
+      },
+      {
+        id: 'ar.abdulbasitmurattal',
+        name: 'Abdul Basit Abdul Samad',
+        arabicName: 'عبد الباسط عبد الصمد',
+        style: 'Murattal',
+        bitrate: 64,
+        audioBaseUrl: 'https://cdn.islamic.network/quran/audio/64/ar.abdulbasitmurattal',
+        surahAudioBaseUrl: 'https://cdn.islamic.network/quran/audio-surah/128/ar.abdulbasitmurattal',
+        surahAudioSupported: true,
+        sourceAttribution: 'Islamic Network CDN (cdn.islamic.network)',
+        isActive: true,
+      },
+      {
+        id: 'ar.husary',
+        name: 'Mahmoud Khalil Al-Husary',
+        arabicName: 'محمود خليل الحصري',
+        style: 'Murattal',
+        bitrate: 128,
+        audioBaseUrl: 'https://cdn.islamic.network/quran/audio/128/ar.husary',
+        surahAudioBaseUrl: null,
+        surahAudioSupported: false,
+        sourceAttribution: 'Islamic Network CDN (cdn.islamic.network)',
+        isActive: true,
+      },
+      {
+        id: 'ar.minshawi',
+        name: 'Mohamed Siddiq El-Minshawi',
+        arabicName: 'محمد صديق المنشاوي',
+        style: 'Murattal',
+        bitrate: 128,
+        audioBaseUrl: 'https://cdn.islamic.network/quran/audio/128/ar.minshawi',
+        surahAudioBaseUrl: null,
+        surahAudioSupported: false,
+        sourceAttribution: 'Islamic Network CDN (cdn.islamic.network)',
+        isActive: true,
+      },
+      {
+        id: 'ar.mahermuaiqly',
+        name: 'Maher Al Muaiqly',
+        arabicName: 'ماهر المعيقلي',
+        style: 'Murattal',
+        bitrate: 128,
+        audioBaseUrl: 'https://cdn.islamic.network/quran/audio/128/ar.mahermuaiqly',
+        surahAudioBaseUrl: null,
+        surahAudioSupported: false,
+        sourceAttribution: 'Islamic Network CDN (cdn.islamic.network)',
+        isActive: true,
+      },
+    ];
 
     for (const r of reciters) {
-      await client.query(
-        `INSERT INTO "Reciter" ("id", "name", "arabicName", "style", "bitrate", "audioBaseUrl", "surahAudioBaseUrl", "surahAudioSupported", "sourceAttribution", "isActive")
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, TRUE)
-         ON CONFLICT ("id") DO UPDATE SET "name" = EXCLUDED."name", "audioBaseUrl" = EXCLUDED."audioBaseUrl"`,
-        [...r],
-      );
+      await prisma.reciter.upsert({
+        where: { id: r.id },
+        update: { name: r.name, audioBaseUrl: r.audioBaseUrl, surahAudioBaseUrl: r.surahAudioBaseUrl },
+        create: r,
+      });
     }
 
-    await client.query('COMMIT');
-    console.log('Seed completed successfully.');
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
+    console.log('Seed completed successfully (114 Surahs, 6,236 Ayahs, translations, tafsir, reciters).');
   } finally {
-    client.release();
-    await pool.end();
+    await prisma.$disconnect();
   }
 }
 

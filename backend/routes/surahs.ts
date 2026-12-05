@@ -4,7 +4,7 @@ import { quranCorpus } from '../db/quranCorpus.ts';
 const router = Router();
 
 router.get('/', (req, res) => {
-  const q = String(req.query.q || '').trim().toLowerCase();
+  const q = String(req.query.q || '').trim().slice(0, 100).toLowerCase();
   const revelation = String(req.query.revelation || '').trim();
 
   let list = quranCorpus.surahs;
@@ -37,7 +37,8 @@ router.get('/juz/:juzNumber', (req, res) => {
   const translations = String(req.query.translations || 'en.sahih,so.abduh')
     .split(',')
     .map((s) => s.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .slice(0, 4);
   const tafsirId = req.query.tafsir ? String(req.query.tafsir).trim() : undefined;
 
   const ayahs = (quranCorpus.ayahsByJuz.get(juzNumber) || []).map((a) =>
@@ -55,7 +56,8 @@ router.get('/hizb/:hizbNumber', (req, res) => {
   const translations = String(req.query.translations || 'en.sahih,so.abduh')
     .split(',')
     .map((s) => s.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .slice(0, 4);
   const tafsirId = req.query.tafsir ? String(req.query.tafsir).trim() : undefined;
 
   const ayahs = (quranCorpus.ayahsByHizb.get(hizbNumber) || []).map((a) =>
@@ -73,7 +75,8 @@ router.get('/page/:pageNumber', (req, res) => {
   const translations = String(req.query.translations || 'en.sahih,so.abduh')
     .split(',')
     .map((s) => s.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .slice(0, 4);
   const tafsirId = req.query.tafsir ? String(req.query.tafsir).trim() : undefined;
 
   const ayahs = (quranCorpus.ayahsByPage.get(pageNumber) || []).map((a) =>
@@ -84,6 +87,10 @@ router.get('/page/:pageNumber', (req, res) => {
 
 router.get('/:number', (req, res) => {
   const surahNumber = Number(req.params.number);
+  if (!Number.isInteger(surahNumber) || surahNumber < 1 || surahNumber > 114) {
+    res.status(404).json({ error: 'Surah not found. Valid range is 1 to 114.' });
+    return;
+  }
   const surah = quranCorpus.surahMap.get(surahNumber);
   if (!surah) {
     res.status(404).json({ error: 'Surah not found. Valid range is 1 to 114.' });
@@ -93,10 +100,18 @@ router.get('/:number', (req, res) => {
   const translations = String(req.query.translations || 'en.sahih,so.abduh')
     .split(',')
     .map((s) => s.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .slice(0, 4);
   const tafsirId = req.query.tafsir ? String(req.query.tafsir).trim() : undefined;
-  const page = Math.max(1, Number(req.query.page || 1));
-  const limit = Math.min(300, Math.max(1, Number(req.query.limit || 300)));
+
+  const rawPage = Number(req.query.page ?? 1);
+  const rawLimit = Number(req.query.limit ?? 300);
+  if (!Number.isFinite(rawPage) || rawPage < 1 || !Number.isFinite(rawLimit) || rawLimit < 1) {
+    res.status(400).json({ error: 'Invalid pagination parameters.' });
+    return;
+  }
+  const page = Math.floor(rawPage);
+  const limit = Math.min(300, Math.floor(rawLimit));
 
   const allAyahs = quranCorpus.ayahsBySurah.get(surahNumber) || [];
   const offset = (page - 1) * limit;

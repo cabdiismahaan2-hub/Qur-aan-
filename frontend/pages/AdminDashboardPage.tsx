@@ -13,7 +13,8 @@ import type {
 export const AdminDashboardPage: React.FC = () => {
   const { user, setSession, setAuthModalOpen } = useApp();
   const [adminClaimed, setAdminClaimed] = useState<boolean | null>(null);
-  const [passcodeRequired, setPasscodeRequired] = useState(false);
+  const [passcodeConfigured, setPasscodeConfigured] = useState(true);
+  const [adminLoadError, setAdminLoadError] = useState<string | null>(null);
 
   // First-run admin claim form
   const [claimName, setClaimName] = useState('');
@@ -33,6 +34,7 @@ export const AdminDashboardPage: React.FC = () => {
 
   const loadAdminData = useCallback(async () => {
     if (!user || user.role !== 'ADMIN') return;
+    setAdminLoadError(null);
     try {
       const [sRes, uRes, trRes, tfRes, recRes, errRes] = await Promise.all([
         api.getAdminStats(),
@@ -49,7 +51,7 @@ export const AdminDashboardPage: React.FC = () => {
       setReciters(recRes.reciters);
       setErrors(errRes.errors);
     } catch (err) {
-      console.error('Failed to load admin console:', err);
+      setAdminLoadError(err instanceof Error ? err.message : 'Failed to load admin console');
     }
   }, [user]);
 
@@ -58,7 +60,7 @@ export const AdminDashboardPage: React.FC = () => {
       .getAdminStatus()
       .then((res) => {
         setAdminClaimed(res.adminClaimed);
-        setPasscodeRequired(res.passcodeRequired);
+        setPasscodeConfigured(res.passcodeConfigured ?? res.passcodeRequired);
       })
       .catch(() => setAdminClaimed(true));
   }, []);
@@ -75,7 +77,7 @@ export const AdminDashboardPage: React.FC = () => {
         name: claimName,
         email: claimEmail,
         password: claimPassword,
-        passcode: claimPasscode || undefined,
+        passcode: claimPasscode,
       });
       setAdminClaimed(true);
       setSession(res.user, res.token);
@@ -97,6 +99,12 @@ export const AdminDashboardPage: React.FC = () => {
           <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
             No administrator account has been configured yet. Claim the first administrator seat to manage users, translations, Tafsir editions, reciters, and server logs. This setup locks permanently once completed.
           </p>
+
+          {!passcodeConfigured && (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-900 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+              Server configuration notice: Set ADMIN_PASSCODE (minimum 12 characters) in environment variables before claiming the administrator account.
+            </div>
+          )}
 
           {claimError && (
             <div className="rounded-lg border border-red-300 bg-red-50 dark:bg-red-950/40 px-3 py-2 text-xs text-red-800 dark:text-red-300">
@@ -137,18 +145,16 @@ export const AdminDashboardPage: React.FC = () => {
                 className="mt-1 w-full rounded-lg border border-[#D6CEBE] dark:border-[#1A3329] bg-[#F8F6F0] dark:bg-[#07110D] px-3 py-2 text-sm"
               />
             </label>
-            {passcodeRequired && (
-              <label className="block text-xs font-medium">
-                Server Setup Passcode
-                <input
-                  type="password"
-                  required
-                  value={claimPasscode}
-                  onChange={(e) => setClaimPasscode(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#D6CEBE] dark:border-[#1A3329] bg-[#F8F6F0] dark:bg-[#07110D] px-3 py-2 text-sm"
-                />
-              </label>
-            )}
+            <label className="block text-xs font-medium">
+              Server Setup Passcode (minimum 12 characters)
+              <input
+                type="password"
+                required
+                value={claimPasscode}
+                onChange={(e) => setClaimPasscode(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[#D6CEBE] dark:border-[#1A3329] bg-[#F8F6F0] dark:bg-[#07110D] px-3 py-2 text-sm"
+              />
+            </label>
             <button
               type="submit"
               className="w-full rounded-lg bg-[#064E3B] py-2.5 text-sm font-medium text-white hover:bg-[#065F46]"
@@ -215,6 +221,12 @@ export const AdminDashboardPage: React.FC = () => {
           ))}
         </div>
       </div>
+
+      {adminLoadError && (
+        <div className="rounded-lg border border-red-300 bg-red-50 dark:bg-red-950/40 px-4 py-2.5 text-xs text-red-800 dark:text-red-300">
+          {adminLoadError}
+        </div>
+      )}
 
       {activeTab === 'overview' && stats && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

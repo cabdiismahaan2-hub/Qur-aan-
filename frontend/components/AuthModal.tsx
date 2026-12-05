@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { useApp } from '../context/AppContext.tsx';
 import { api } from '../services/apiClient.ts';
@@ -14,6 +14,24 @@ export const AuthModal: React.FC = () => {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const tokenParam = params.get('resetToken');
+      if (tokenParam) {
+        setResetToken(tokenParam);
+        setMode('reset');
+        setAuthModalOpen(true);
+        params.delete('resetToken');
+        const nextQuery = params.toString();
+        const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', nextUrl);
+      }
+    } catch {
+      // Ignore SSR/non-browser environments
+    }
+  }, [setAuthModalOpen]);
 
   if (!authModalOpen) return null;
 

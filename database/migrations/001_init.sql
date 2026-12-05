@@ -1,5 +1,5 @@
 -- Initial PostgreSQL migration for Al-Bayan Holy Quran Application
--- Matches /prisma/schema.prisma
+-- Kept synchronized with /prisma/migrations/20261205000000_init/migration.sql and /prisma/schema.prisma
 
 CREATE TYPE "UserRole" AS ENUM ('USER', 'ADMIN');
 CREATE TYPE "RevelationType" AS ENUM ('Meccan', 'Medinan');
@@ -12,11 +12,21 @@ CREATE TABLE "User" (
   "passwordHash" TEXT NOT NULL,
   "role" "UserRole" NOT NULL DEFAULT 'USER',
   "isActive" BOOLEAN NOT NULL DEFAULT TRUE,
+  "tokenVersion" INTEGER NOT NULL DEFAULT 1,
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX "User_email_idx" ON "User"("email");
 CREATE INDEX "User_role_idx" ON "User"("role");
+
+CREATE TABLE "RevokedToken" (
+  "jti" TEXT PRIMARY KEY,
+  "userId" TEXT NOT NULL REFERENCES "User"("id") ON DELETE CASCADE,
+  "expiresAt" TIMESTAMP(3) NOT NULL,
+  "revokedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX "RevokedToken_userId_idx" ON "RevokedToken"("userId");
+CREATE INDEX "RevokedToken_expiresAt_idx" ON "RevokedToken"("expiresAt");
 
 CREATE TABLE "PasswordResetToken" (
   "id" TEXT PRIMARY KEY,
@@ -27,6 +37,17 @@ CREATE TABLE "PasswordResetToken" (
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX "PasswordResetToken_userId_idx" ON "PasswordResetToken"("userId");
+CREATE INDEX "PasswordResetToken_expiresAt_idx" ON "PasswordResetToken"("expiresAt");
+
+CREATE TABLE "SecurityEvent" (
+  "id" TEXT PRIMARY KEY,
+  "eventType" TEXT NOT NULL,
+  "actorUserId" TEXT,
+  "ipAddress" TEXT,
+  "details" TEXT,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX "SecurityEvent_eventType_createdAt_idx" ON "SecurityEvent"("eventType", "createdAt");
 
 CREATE TABLE "Surah" (
   "id" INTEGER PRIMARY KEY,
@@ -39,6 +60,7 @@ CREATE TABLE "Surah" (
   "startPage" INTEGER NOT NULL,
   "startJuz" INTEGER NOT NULL
 );
+CREATE INDEX "Surah_number_idx" ON "Surah"("number");
 
 CREATE TABLE "Ayah" (
   "id" INTEGER PRIMARY KEY,
@@ -66,6 +88,7 @@ CREATE TABLE "TranslationEdition" (
   "source" TEXT NOT NULL,
   "isActive" BOOLEAN NOT NULL DEFAULT TRUE
 );
+CREATE INDEX "TranslationEdition_language_idx" ON "TranslationEdition"("language");
 
 CREATE TABLE "TranslationText" (
   "id" SERIAL PRIMARY KEY,
@@ -85,6 +108,7 @@ CREATE TABLE "TafsirEdition" (
   "source" TEXT NOT NULL,
   "isActive" BOOLEAN NOT NULL DEFAULT TRUE
 );
+CREATE INDEX "TafsirEdition_language_idx" ON "TafsirEdition"("language");
 
 CREATE TABLE "TafsirText" (
   "id" SERIAL PRIMARY KEY,
@@ -118,6 +142,7 @@ CREATE TABLE "AudioTrack" (
   "durationSec" INTEGER
 );
 CREATE INDEX "AudioTrack_reciter_surah_idx" ON "AudioTrack"("reciterId", "surahNumber");
+CREATE INDEX "AudioTrack_reciter_ayah_idx" ON "AudioTrack"("reciterId", "ayahId");
 
 CREATE TABLE "Bookmark" (
   "id" TEXT PRIMARY KEY,

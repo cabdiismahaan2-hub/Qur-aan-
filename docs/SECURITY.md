@@ -1,9 +1,8 @@
 # Security Architecture
 
-- **Password Hashing**: Uses Node's native `crypto.scryptSync` with 16-byte random per-user salt and constant-time `crypto.timingSafeEqual` verification.
-- **Session & Token Authentication**: HMAC-SHA256 signed bearer tokens verified on every protected request; tokens are held strictly in client memory rather than `localStorage`.
-- **Role-Based Access Control (RBAC)**: `/api/admin/*` endpoints verify `role === 'ADMIN'` server-side; users cannot self-elevate roles. First-run admin bootstrapping locks permanently once claimed.
-- **HTTP Security Headers & CORS**: Configured via `helmet` (with `frameguard: false` only when embedded in preview iframes) and strict origin checking (`CORS_ORIGIN`).
-- **Rate Limiting**: `express-rate-limit` protects `/api/auth` and general `/api` routes against brute-force and abuse.
-- **Input Validation**: All request bodies and query parameters are validated with Zod (`shared/validation.ts`).
-- **Parameterized Queries**: Prisma ORM and parameterized PostgreSQL queries prevent SQL injection.
+- **PostgreSQL Persistence Only in Production**: All user accounts, bookmarks, preferences, reading goals, reading history, revoked sessions, and security events are stored in PostgreSQL via Prisma ORM. File/memory fallback is forbidden in production.
+- **Password Hashing**: Uses Node's native `crypto.scryptSync` (`N=16384, r=8, p=1`) with 16-byte random per-user salt and constant-time `crypto.timingSafeEqual` verification.
+- **Session & Persistent Revocation**: HMAC-SHA256 signed bearer tokens verified with `SESSION_SECRET` (mandatory >= 32 chars in production), expiration checks, active user status checks, `RevokedToken` database persistence across restarts, and per-user `tokenVersion` invalidation upon password change, password reset, suspension, or role change.
+- **Hardened Initial Admin Claim**: `POST /api/admin/claim` enforces rate limiting, requires `ADMIN_PASSCODE` (>= 12 chars) with SHA-256 constant-time comparison, runs in a `Serializable` PostgreSQL transaction to eliminate race conditions, permanently locks after the first admin is created, and logs security events.
+- **Password Reset & Email**: Generates 256-bit cryptographically random tokens stored exclusively as SHA-256 hashes with 30-minute expiration, invalidating prior unused reset tokens and consuming single-use tokens atomically via transaction. Reset tokens are sent via SMTP (`nodemailer`) and never returned in production API responses.
+- **HTTP Security Headers, CORS & Input Validation**: `helmet` headers, strict `CORS_ORIGIN` allowlist enforcement in production, 256 KB JSON payload limit, malformed JSON `400` handling, Zod body validation, parameterized Prisma queries, and sanitized server logging.

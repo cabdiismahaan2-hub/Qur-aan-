@@ -5,7 +5,17 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
   res.on('finish', () => {
     if (req.path.startsWith('/api')) {
       const durationMs = Date.now() - start;
-      console.log(`${req.method} ${req.originalUrl} ${res.statusCode} ${durationMs}ms`);
+      const safePath = req.path;
+      console.log(
+        JSON.stringify({
+          level: res.statusCode >= 500 ? 'error' : 'info',
+          method: req.method,
+          path: safePath,
+          status: res.statusCode,
+          durationMs,
+          timestamp: new Date().toISOString(),
+        }),
+      );
     }
   });
   next();

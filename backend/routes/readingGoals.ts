@@ -7,19 +7,31 @@ import { logReadingGoalSchema, updateGoalSchema } from '../../shared/validation.
 const router = Router();
 router.use(requireAuth);
 
-router.get('/', (req: AuthenticatedRequest, res) => {
-  const goal = store.getOrCreateGoal(req.authUser!.id);
-  res.json({ goal });
+router.get('/', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const goal = await store.getOrCreateGoal(req.authUser!.id);
+    res.json({ goal });
+  } catch (err) {
+    next(err);
+  }
 });
 
-router.put('/', validateBody(updateGoalSchema), (req: AuthenticatedRequest, res) => {
-  const goal = store.updateGoalTarget(req.authUser!.id, req.body.dailyAyahTarget);
-  res.json({ goal });
+router.put('/', validateBody(updateGoalSchema), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const goal = await store.updateGoalTarget(req.authUser!.id, req.body.dailyAyahTarget);
+    res.json({ goal });
+  } catch (err) {
+    next(err);
+  }
 });
 
-router.post('/log', validateBody(logReadingGoalSchema), (req: AuthenticatedRequest, res) => {
-  const goal = store.logGoalProgress(req.authUser!.id, req.body.ayahsCompleted);
-  res.json({ goal });
+router.post('/log', validateBody(logReadingGoalSchema), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const goal = await store.logGoalProgress(req.authUser!.id, req.body.ayahsCompleted);
+    res.json({ goal });
+  } catch (err) {
+    next(err);
+  }
 });
 
 export default router;

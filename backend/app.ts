@@ -4,7 +4,7 @@ import cors from 'cors';
 import { env } from './config/env.ts';
 import { apiLimiter } from './middleware/rateLimiter.ts';
 import { requestLogger } from './middleware/requestLogger.ts';
-import { errorHandler } from './middleware/errorHandler.ts';
+import { errorHandler, HttpError } from './middleware/errorHandler.ts';
 
 import authRoutes from './routes/auth.ts';
 import usersRoutes from './routes/users.ts';
@@ -22,6 +22,14 @@ import qiblaRoutes from './routes/qibla.ts';
 import adminRoutes from './routes/admin.ts';
 import healthRoutes from './routes/health.ts';
 
+function normalizeOrigin(value: string): string {
+  try {
+    return new URL(value).origin;
+  } catch {
+    return value.replace(/\/+$/, '');
+  }
+}
+
 export function createApp() {
   const app = express();
   app.set('trust proxy', 1);
@@ -29,33 +37,63 @@ export function createApp() {
   app.use(
     helmet({
       contentSecurityPolicy: false,
-      frameguard: false,
+      frameguard: env.isProduction ? { action: 'sameorigin' } : false,
       crossOriginEmbedderPolicy: false,
+      referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
     }),
   );
 
-  const allowedOrigins = env.corsOrigin
-    ? env.corsOrigin.split(',').map((o) => o.trim()).filter(Boolean)
+  app.use((_req, res, next) => {
+    res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=()');
+    next();
+  });
+
+  const explicitOrigins = env.corsOrigin
+    ? env.corsOrigin.split(',').map((o) => normalizeOrigin(o.trim())).filter(Boolean)
     : [];
 
-  app.use(
+  const configuredHostOrigins = new Set<string>(explicitOrigins);
+  if (env.appBaseUrl) configuredHostOrigins.add(normalizeOrigin(env.appBaseUrl));
+  if (env.appUrl) configuredHostOrigins.add(normalizeOrigin(env.appUrl));
+  if (process.env.RAILWAY_PUBLIC_DOMAIN) {
+    configuredHostOrigins.add(`https://${process.env.RAILWAY_PUBLIC_DOMAIN.trim()}`);
+  }
+
+  app.use((req, res, next) => {
+    const reqHost = req.get('host');
     cors({
       origin: (origin, callback) => {
         if (!origin) return callback(null, true);
-        if (allowedOrigins.length === 0) {
-          // Same-origin or preview host when CORS_ORIGIN is not explicitly pinned
-          return callback(null, origin);
+        const normalized = normalizeOrigin(origin);
+
+        if (explicitOrigins.length > 0) {
+          if (explicitOrigins.includes(normalized)) {
+            return callback(null, origin);
+          }
+          return callback(new HttpError(403, 'Origin not allowed by CORS policy.'));
         }
-        if (allowedOrigins.includes(origin)) {
-          return callback(null, origin);
+
+        if (env.isProduction) {
+          let isSameHost = false;
+          try {
+            isSameHost = Boolean(reqHost && new URL(origin).host === reqHost);
+          } catch {
+            isSameHost = false;
+          }
+          if (isSameHost || configuredHostOrigins.has(normalized)) {
+            return callback(null, origin);
+          }
+          return callback(new HttpError(403, 'Origin not allowed by CORS policy.'));
         }
-        return callback(new Error('Not allowed by CORS'));
+
+        // Development / local preview fallback
+        return callback(null, origin);
       },
       credentials: true,
-    }),
-  );
+    })(req, res, next);
+  });
 
-  app.use(express.json({ limit: '512kb' }));
+  app.use(express.json({ limit: '256kb' }));
   app.use(requestLogger);
 
   app.use('/api', (_req, res, next) => {

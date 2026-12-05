@@ -7,14 +7,18 @@ import { createBookmarkSchema } from '../../shared/validation.ts';
 const router = Router();
 router.use(requireAuth);
 
-router.get('/', (req: AuthenticatedRequest, res) => {
-  const bookmarks = store.listBookmarks(req.authUser!.id);
-  res.json({ bookmarks });
+router.get('/', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const bookmarks = await store.listBookmarks(req.authUser!.id);
+    res.json({ bookmarks });
+  } catch (err) {
+    next(err);
+  }
 });
 
-router.post('/', validateBody(createBookmarkSchema), (req: AuthenticatedRequest, res) => {
+router.post('/', validateBody(createBookmarkSchema), async (req: AuthenticatedRequest, res, next) => {
   try {
-    const bookmark = store.upsertBookmark({
+    const bookmark = await store.upsertBookmark({
       userId: req.authUser!.id,
       surahNumber: req.body.surahNumber,
       ayahId: req.body.ayahId,
@@ -23,17 +27,25 @@ router.post('/', validateBody(createBookmarkSchema), (req: AuthenticatedRequest,
     });
     res.status(201).json({ bookmark });
   } catch (err) {
-    res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to save bookmark' });
+    if (err instanceof Error && err.message.includes('Invalid Surah')) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    next(err);
   }
 });
 
-router.delete('/:id', (req: AuthenticatedRequest, res) => {
-  const deleted = store.deleteBookmark(req.authUser!.id, String(req.params.id));
-  if (!deleted) {
-    res.status(404).json({ error: 'Bookmark not found.' });
-    return;
+router.delete('/:id', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const deleted = await store.deleteBookmark(req.authUser!.id, String(req.params.id));
+    if (!deleted) {
+      res.status(404).json({ error: 'Bookmark not found.' });
+      return;
+    }
+    res.json({ deleted: true });
+  } catch (err) {
+    next(err);
   }
-  res.json({ deleted: true });
 });
 
 export default router;

@@ -29,6 +29,7 @@ model User {
   passwordHash String
   role         UserRole @default(USER)
   isActive     Boolean  @default(true)
+  tokenVersion Int      @default(1)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -40,22 +41,47 @@ model User {
   recentAudioPlays  RecentAudioPlay[]
   favoriteReciters  FavoriteReciter[]
   passwordResets    PasswordResetToken[]
+  revokedTokens     RevokedToken[]
 
   @@index([email])
   @@index([role])
 }
 
-model PasswordResetToken {
-  id        String   @id @default(cuid())
+model RevokedToken {
+  jti       String   @id
   userId    String
-  tokenHash String   @unique
   expiresAt DateTime
-  usedAt    DateTime?
-  createdAt DateTime @default(now())
+  revokedAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model SecurityEvent {
+  id          String   @id @default(cuid())
+  eventType   String
+  actorUserId String?
+  ipAddress   String?
+  details     String?
+  createdAt   DateTime @default(now())
+
+  @@index([eventType, createdAt])
 }
 
 model Surah {
@@ -207,14 +233,14 @@ model Bookmark {
 }
 
 model ReadingHistory {
-  id            String   @id @default(cuid())
-  userId        String
-  surahNumber   Int
-  ayahNumber    Int
-  globalAyahId  Int
-  page          Int
-  juz           Int
-  readAt        DateTime @default(now())
+  id           String   @id @default(cuid())
+  userId       String
+  surahNumber  Int
+  ayahNumber   Int
+  globalAyahId Int
+  page         Int
+  juz          Int
+  readAt       DateTime @default(now())
 
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
   surah Surah @relation(fields: [surahNumber], references: [number], onDelete: Cascade)

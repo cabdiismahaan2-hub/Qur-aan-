@@ -17,6 +17,25 @@ import type {
 
 let memoryToken: string | null = null;
 
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+interface ApiErrorHandlers {
+  onUnauthorized?: () => void;
+  onServiceUnavailable?: (message: string) => void;
+}
+
+let errorHandlers: ApiErrorHandlers = {};
+
+export function setApiErrorHandlers(handlers: ApiErrorHandlers) {
+  errorHandlers = handlers;
+}
+
 export function setAuthToken(token: string | null) {
   memoryToken = token;
 }
@@ -41,7 +60,14 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(payload?.error || `Request failed with status ${res.status}`);
+    const message = payload?.error || `Request failed with status ${res.status}`;
+    if (res.status === 401 && memoryToken && !path.startsWith('/api/auth/login')) {
+      errorHandlers.onUnauthorized?.();
+    }
+    if (res.status === 503) {
+      errorHandlers.onServiceUnavailable?.(message);
+    }
+    throw new ApiError(res.status, message);
   }
   return payload as T;
 }
@@ -78,7 +104,7 @@ export const api = {
       body: JSON.stringify({ name }),
     }),
   changePassword: (currentPassword: string, newPassword: string) =>
-    apiFetch<{ message: string }>('/api/users/change-password', {
+    apiFetch<{ message: string; token?: string }>('/api/users/change-password', {
       method: 'POST',
       body: JSON.stringify({ currentPassword, newPassword }),
     }),
@@ -242,8 +268,11 @@ export const api = {
     ),
 
   // Admin
-  getAdminStatus: () => apiFetch<{ adminClaimed: boolean; passcodeRequired: boolean }>('/api/admin/status'),
-  claimAdmin: (body: { email: string; name: string; password: string; passcode?: string }) =>
+  getAdminStatus: () =>
+    apiFetch<{ adminClaimed: boolean; passcodeRequired: boolean; passcodeConfigured?: boolean }>(
+      '/api/admin/status',
+    ),
+  claimAdmin: (body: { email: string; name: string; password: string; passcode: string }) =>
     apiFetch<{ user: PublicUser; token: string }>('/api/admin/claim', {
       method: 'POST',
       body: JSON.stringify(body),

@@ -21,13 +21,19 @@ router.get('/daily', (_req, res) => {
 
 router.get('/search', (req, res) => {
   const q = String(req.query.q || '').trim();
-  if (q.length < 2) {
-    res.status(400).json({ error: 'Search query must be at least 2 characters.' });
+  if (q.length < 2 || q.length > 120) {
+    res.status(400).json({ error: 'Search query must be between 2 and 120 characters.' });
     return;
   }
   const edition = String(req.query.edition || 'en.sahih').trim();
-  const page = Math.max(1, Number(req.query.page || 1));
-  const limit = Math.min(50, Math.max(1, Number(req.query.limit || 20)));
+  const rawPage = Number(req.query.page ?? 1);
+  const rawLimit = Number(req.query.limit ?? 20);
+  if (!Number.isFinite(rawPage) || rawPage < 1 || !Number.isFinite(rawLimit) || rawLimit < 1) {
+    res.status(400).json({ error: 'Invalid pagination parameters.' });
+    return;
+  }
+  const page = Math.floor(rawPage);
+  const limit = Math.min(50, Math.floor(rawLimit));
   const lowerQ = q.toLowerCase();
 
   // Strip Arabic diacritics for flexible Arabic search without altering stored Uthmani text
@@ -62,26 +68,42 @@ router.get('/search', (req, res) => {
 
 router.get('/global/:ayahNumber', (req, res) => {
   const id = Number(req.params.ayahNumber);
+  if (!Number.isInteger(id) || id < 1 || id > 6236) {
+    res.status(404).json({ error: 'Ayah not found. Valid global range is 1 to 6236.' });
+    return;
+  }
   const ayah = quranCorpus.ayahById.get(id);
   if (!ayah) {
     res.status(404).json({ error: 'Ayah not found. Valid global range is 1 to 6236.' });
     return;
   }
-  const translations = String(req.query.translations || 'en.sahih,so.abduh').split(',').filter(Boolean);
-  const tafsirId = req.query.tafsir ? String(req.query.tafsir) : 'ar.muyassar';
+  const translations = String(req.query.translations || 'en.sahih,so.abduh')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 4);
+  const tafsirId = req.query.tafsir ? String(req.query.tafsir).trim() : 'ar.muyassar';
   res.json({ ayah: quranCorpus.enrichAyah(ayah, translations, tafsirId) });
 });
 
 router.get('/:surahNumber/:ayahNumber', (req, res) => {
   const surahNumber = Number(req.params.surahNumber);
   const ayahNumber = Number(req.params.ayahNumber);
+  if (!Number.isInteger(surahNumber) || !Number.isInteger(ayahNumber)) {
+    res.status(400).json({ error: 'Surah and Ayah numbers must be integers.' });
+    return;
+  }
   const ayah = quranCorpus.getAyahBySurahAndNumber(surahNumber, ayahNumber);
   if (!ayah) {
     res.status(404).json({ error: 'Ayah not found for the specified Surah.' });
     return;
   }
-  const translations = String(req.query.translations || 'en.sahih,so.abduh').split(',').filter(Boolean);
-  const tafsirId = req.query.tafsir ? String(req.query.tafsir) : 'ar.muyassar';
+  const translations = String(req.query.translations || 'en.sahih,so.abduh')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 4);
+  const tafsirId = req.query.tafsir ? String(req.query.tafsir).trim() : 'ar.muyassar';
   res.json({ ayah: quranCorpus.enrichAyah(ayah, translations, tafsirId) });
 });
 

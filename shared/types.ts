@@ -180,7 +180,7 @@ export interface AdminStatsResponse {
   activeTafsirSources: number;
   activeReciters: number;
   recentErrorCount: number;
-  storageMode: 'postgresql' | 'file-store';
+  storageMode: 'postgresql' | 'dev-fallback';
 }
 
 export interface ErrorLogRecord {

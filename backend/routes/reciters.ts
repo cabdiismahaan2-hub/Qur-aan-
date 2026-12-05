@@ -1,44 +1,60 @@
 import { Router } from 'express';
-import { quranCorpus } from '../db/quranCorpus.ts';
 import { store } from '../db/store.ts';
 import { optionalAuth, requireAuth, type AuthenticatedRequest } from '../middleware/auth.ts';
 
 const router = Router();
 
-router.get('/', optionalAuth, (req: AuthenticatedRequest, res) => {
-  const favoriteIds = req.authUser ? store.getFavoriteReciterIds(req.authUser.id) : [];
-  const reciters = quranCorpus.reciters
-    .filter((r) => r.isActive)
-    .map((r) => ({
-      ...r,
-      isFavorite: favoriteIds.includes(r.id),
-    }));
-  res.json({ reciters });
+router.get('/', optionalAuth, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const [allReciters, favoriteIds] = await Promise.all([
+      store.listReciters(),
+      req.authUser ? store.getFavoriteReciterIds(req.authUser.id) : Promise.resolve([]),
+    ]);
+    const reciters = allReciters
+      .filter((r) => r.isActive)
+      .map((r) => ({
+        ...r,
+        isFavorite: favoriteIds.includes(r.id),
+      }));
+    res.json({ reciters });
+  } catch (err) {
+    next(err);
+  }
 });
 
-router.get('/:id', optionalAuth, (req: AuthenticatedRequest, res) => {
-  const reciter = quranCorpus.reciters.find((r) => r.id === req.params.id && r.isActive);
-  if (!reciter) {
-    res.status(404).json({ error: 'Reciter not found.' });
-    return;
+router.get('/:id', optionalAuth, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const allReciters = await store.listReciters();
+    const reciter = allReciters.find((r) => r.id === req.params.id && r.isActive);
+    if (!reciter) {
+      res.status(404).json({ error: 'Reciter not found.' });
+      return;
+    }
+    const favoriteIds = req.authUser ? await store.getFavoriteReciterIds(req.authUser.id) : [];
+    res.json({
+      reciter: {
+        ...reciter,
+        isFavorite: favoriteIds.includes(reciter.id),
+      },
+    });
+  } catch (err) {
+    next(err);
   }
-  const favoriteIds = req.authUser ? store.getFavoriteReciterIds(req.authUser.id) : [];
-  res.json({
-    reciter: {
-      ...reciter,
-      isFavorite: favoriteIds.includes(reciter.id),
-    },
-  });
 });
 
-router.post('/:id/favorite', requireAuth, (req: AuthenticatedRequest, res) => {
-  const reciter = quranCorpus.reciters.find((r) => r.id === req.params.id && r.isActive);
-  if (!reciter) {
-    res.status(404).json({ error: 'Reciter not found.' });
-    return;
+router.post('/:id/favorite', requireAuth, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const allReciters = await store.listReciters();
+    const reciter = allReciters.find((r) => r.id === req.params.id && r.isActive);
+    if (!reciter) {
+      res.status(404).json({ error: 'Reciter not found.' });
+      return;
+    }
+    const isFavorite = await store.toggleFavoriteReciter(req.authUser!.id, reciter.id);
+    res.json({ reciterId: reciter.id, isFavorite });
+  } catch (err) {
+    next(err);
   }
-  const isFavorite = store.toggleFavoriteReciter(req.authUser!.id, reciter.id);
-  res.json({ reciterId: reciter.id, isFavorite });
 });
 
 export default router;

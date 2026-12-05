@@ -16,12 +16,28 @@ import { SettingsProfilePage } from '../frontend/pages/SettingsProfilePage.tsx';
 import { AdminDashboardPage } from '../frontend/pages/AdminDashboardPage.tsx';
 
 const AppShell: React.FC = () => {
-  const { view } = useApp();
+  const { view, serviceNotice, dismissServiceNotice } = useApp();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8F6F0] text-[#141B18] dark:bg-[#07110D] dark:text-[#F3F0E6]">
       <Header onToggleMobileNav={() => setMobileNavOpen((o) => !o)} />
+
+      {serviceNotice && (
+        <div
+          role="alert"
+          className="border-b border-amber-300 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/60 px-4 py-2 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-4"
+        >
+          <span>{serviceNotice}</span>
+          <button
+            type="button"
+            onClick={dismissServiceNotice}
+            className="font-medium underline hover:no-underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <div className="flex flex-1">
         <Sidebar mobileOpen={mobileNavOpen} onCloseMobile={() => setMobileNavOpen(false)} />

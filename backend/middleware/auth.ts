@@ -14,40 +14,50 @@ export function extractBearerToken(req: Request): string | null {
   return header.slice('Bearer '.length).trim() || null;
 }
 
-export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
-  const token = extractBearerToken(req);
-  if (!token) {
-    res.status(401).json({ error: 'Authentication required' });
-    return;
+export async function requireAuth(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const token = extractBearerToken(req);
+    if (!token) {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+
+    const verified = await verifySessionToken(token);
+    if (!verified) {
+      res.status(401).json({ error: 'Invalid or expired session token' });
+      return;
+    }
+
+    req.authUser = store.toPublicUser(verified.user);
+    req.authToken = token;
+    next();
+  } catch (err) {
+    next(err);
   }
-  const payload = verifySessionToken(token);
-  if (!payload) {
-    res.status(401).json({ error: 'Invalid or expired session token' });
-    return;
-  }
-  const user = store.findUserById(payload.sub);
-  if (!user || !user.isActive) {
-    res.status(401).json({ error: 'Account unavailable' });
-    return;
-  }
-  req.authUser = store.toPublicUser(user);
-  req.authToken = token;
-  next();
 }
 
-export function optionalAuth(req: AuthenticatedRequest, _res: Response, next: NextFunction): void {
-  const token = extractBearerToken(req);
-  if (token) {
-    const payload = verifySessionToken(token);
-    if (payload) {
-      const user = store.findUserById(payload.sub);
-      if (user && user.isActive) {
-        req.authUser = store.toPublicUser(user);
+export async function optionalAuth(
+  req: AuthenticatedRequest,
+  _res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const token = extractBearerToken(req);
+    if (token) {
+      const verified = await verifySessionToken(token);
+      if (verified) {
+        req.authUser = store.toPublicUser(verified.user);
         req.authToken = token;
       }
     }
+    next();
+  } catch (err) {
+    next(err);
   }
-  next();
 }
 
 export function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): void {

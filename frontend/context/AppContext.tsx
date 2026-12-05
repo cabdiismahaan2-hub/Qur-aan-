@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { api, setAuthToken } from '../services/apiClient.ts';
+import { api, setApiErrorHandlers, setAuthToken } from '../services/apiClient.ts';
 import type {
   BookmarkRecord,
   EditionMeta,
@@ -80,6 +80,8 @@ interface AppContextValue {
   logAyahsRead: (count: number) => Promise<void>;
   recentAudio: RecentAudioPlayRecord[];
   refreshUserData: () => Promise<void>;
+  serviceNotice: string | null;
+  dismissServiceNotice: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -123,6 +125,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     lastReadDate: null,
   });
   const [recentAudio, setRecentAudio] = useState<RecentAudioPlayRecord[]>([]);
+  const [serviceNotice, setServiceNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setApiErrorHandlers({
+      onUnauthorized: () => {
+        setAuthToken(null);
+        setUser(null);
+        setBookmarks([]);
+        setReadingHistory([]);
+        setRecentAudio([]);
+        setPreferences(DEFAULT_PREFS);
+        setServiceNotice('Your session has expired. Please sign in again.');
+        setAuthModalOpen(true);
+      },
+      onServiceUnavailable: (message) => {
+        setServiceNotice(message || 'Database or service is temporarily unavailable.');
+      },
+    });
+  }, []);
 
   // Apply dark class on <html>
   useEffect(() => {
@@ -155,6 +176,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
       .catch((err) => {
         console.error('Failed to load initial Quran metadata:', err);
+        setServiceNotice(err instanceof Error ? err.message : 'Unable to reach Quran API server.');
       });
   }, []);
 
@@ -358,6 +380,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         logAyahsRead,
         recentAudio,
         refreshUserData,
+        serviceNotice,
+        dismissServiceNotice: () => setServiceNotice(null),
       }}
     >
       {children}
